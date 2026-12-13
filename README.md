@@ -1,15 +1,16 @@
 # date-time
 Code for the C functions strftime() and strptime() that deal with the conversion of dates and times on input &amp; output for Windows and Linux
 
-It includes a reasonably comprehensive test program (main.c)
-This file compiles and runs correctly with devC++/TDMgcc 10.3.0 on Windows, Builder C++ (10.2) on Windows and gcc 9.4.0 and 10.3.0 on Ubuntu Linux.
+It includes a reasonably comprehensive test program (main.c). 
 
-For gcc under linux compile test program with :
+These files compile and run correctly with devC++/Winlibs gcc 16.2.0-UCRT on Windows, Builder C++ (13-CE 64-bit modern compiler) on Windows and gcc 13.3.0 on Ubuntu 24.04.3 LTS Linux.
+
+For gcc under Linux compile test program with :
 ~~~
   gcc -Wall -O3 -o date-time main.c strftime.c strptime.c 
   ./date-time
 ~~~  
-For dev-C++ (tested with tdmgcc 10.3.0) there is a *.dev file, and the project files (*.cbproj) for Builder C++ are also present. 
+For dev-C++ (tested with Winlibs gcc 16.2.0-UCRT) there is a .dev file, and the project files (.cbproj) for Builder C++ (13-CE) are also present.  
 
 You should see no errors or warnings when compiling these files.
 
@@ -22,10 +23,10 @@ Functions defined (#include "time_local.h"):
 	char * ya_strptime(const char *s, const char *format, struct tm *tm);// in strptime.c 
 	size_t ya_strftime(char *s, size_t maxsize, const char *format, const struct tm *timeptr); // in strftime.c
   
-	time_t ya_mktime(struct tm *tp); /* fully functional version of mktime() that returns secs and takes (and changes if necessary) tp */
-        void sec_to_tm(time_t t,struct tm *tp); // reverse of ya_mktime, converts secs since epoch to the numbers of tp
-	time_t UTC_mktime(struct tm *tp,struct strp_tz_struct *tz ); /* version of mktime() that also uses tz to adjust secs returned for timezones. Returns UTC secs since epoch (time_t) */
-	void UTC_sec_to_tm(time_t t,struct tm *tp,struct strp_tz_struct *tz ); // reverse of UTC_mktime(), converts UTC time as secs since epoch to the numbers of tp, taking into account tz to adjust secs  for timezones
+	__time64_t ya_mktime(struct tm *tp); /* fully functional version of mktime() that returns secs and takes (and changes if necessary) tp */
+	void sec_to_tm(__time64_t t,struct tm *tp); // reverse of ya_mktime, converts secs since epoch to the numbers of tp
+	__time64_t UTC_mktime(struct tm *tp,struct strp_tz_struct *tz ); /* version of mktime() that also uses tz to adjust secs returned for timezones. Returns UTC secs since epoch (__time64_t) */
+	void UTC_sec_to_tm(__time64_t t,struct tm *tp,struct strp_tz_struct *tz ); // reverse of UTC_mktime(), converts UTC time as secs since epoch to the numbers of tp, taking into account tz to adjust secs  for timezones
 	/* year as int64_t below to avoid overflow issues when converting int years with an offset to one with no offset */
 	int day_of_week(int64_t year,int month, int mday); /* returns day of week(0-6), 0=sunday given year (with no offset eg 1970), month (0-11, 0=jan) and day of month (1-31) */
 	void month_day(int64_t year, int yearday, int *pmonth, int *pday);// year with no offset and days in year (0->), sets pmonth (0->11) and pday(1-31)
@@ -33,7 +34,7 @@ Functions defined (#include "time_local.h"):
 	extern const char * strp_weekdays[]; // strings - names of weekdays (Monday,...)
 	extern const char * strp_monthnames[] ;// strings - names of Months (January,...)  
 ~~~
-Note that time_local.h defines time_t as int64_t (many 32 bit compilers define time_t as 32 bits by default) - this is done so that the same results and limits exist when compiled for 32 bits as when compiled for 64 bits.
+Note that time_local.h defines __time64_t if its not already defined, this is a change from 1v1 and was done for compatibility with recent Windows and Linux libraries.
 
 These functions give the full C99 strftime()/strptime() functionality (in the C locale) and a large subset of the Linux/BSD/POSIX strptime functionality.
 They do not support multibyte character sequences in the format string.
@@ -153,3 +154,27 @@ The file main.c gives lots of examples.
 1v1 - 30/5/2022 
     Main functions renamed ya_strptime() and ya_strftime() to fix potential issues with existing system libraries (especially for C++).
     Added manual (date-time.docx).
+
+1v2 – 12/12/2026
+-	time_t changed to __time64_t as that seems to have become a reasonably portable way to declare a 64-bit time (at least for Windows and Linux). See for example https://sourceware.org/glibc/manual/latest/html_node/64_002dbit-time-symbol-handling.html and https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/time-time32-time64?view=msvc-170 .
+  
+	- Note this change may break code using 1v1 of this library, but a global replace of time_t to __time64_t in impacted code should fix this in most cases. The author tries  very hard to keep backwards compatibility, but in this case compatibility with recent Windows and Linux implementations seemed to be more important.
+
+-	time_local.h tries to set __time64_t only if it’s not previously been defined, which should make it simpler to use 64 bit C time and date functions (Microsoft calls these _time64(), _localtime64_s, _gmtime64_s() , see the above link for Linux names) with this library.
+  
+-	Improved time zone handling:
+
+	- by adding ya_tzset() function which allows a choice of ways to set the time zone. See time_local.h or the manual for the options.
+
+	- It is now possible to have time zone names longer than 4 characters and to have two names defined (one for when daylight saving time is active, the other when it is not active).
+
+	- If ya_tzset() is not called, the library operates identically to the previous version.
+
+-	Days of week and Month now have a capital first letter. 
+
+	- This does not impact reading days of the week or month as case is ignored, but does change the  text produced (e.g. where 1v1 might give “monday 1 october”, 1v2 would give “Monday 1 October”).
+
+	- This was done for correctness (C99 definition of strftime() function in C locale).
+
+-	Minor updates to work with gcc 16.2.0 and latest versions of Windows and Linux.
+
