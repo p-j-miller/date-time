@@ -22,7 +22,7 @@ Functions defined (#include "time_local.h"):
 ~~~
 	char * ya_strptime(const char *s, const char *format, struct tm *tm);// in strptime.c 
 	size_t ya_strftime(char *s, size_t maxsize, const char *format, const struct tm *timeptr); // in strftime.c
-  
+	void ya_tzset(enum ya_tzset_source source);// set source for timezone, options are: ya_tz_UTC, ya_tz_timezone, ya_tz_strptime, ya_tz_auto
 	__time64_t ya_mktime(struct tm *tp); /* fully functional version of mktime() that returns secs and takes (and changes if necessary) tp */
 	void sec_to_tm(__time64_t t,struct tm *tp); // reverse of ya_mktime, converts secs since epoch to the numbers of tp
 	__time64_t UTC_mktime(struct tm *tp,struct strp_tz_struct *tz ); /* version of mktime() that also uses tz to adjust secs returned for timezones. Returns UTC secs since epoch (__time64_t) */
