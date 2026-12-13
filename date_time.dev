@@ -27,8 +27,8 @@ CommandLine=
 Folders=
 IncludeVersionInfo=0
 SupportXPThemes=0
-CompilerSet=17
-CompilerSettings=000100caa0110000000000000
+CompilerSet=18
+CompilerSettings=0;0;0;0;0;0;4;2;6;0;1;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0
 UnitCount=3
 
 [VersionInfo]

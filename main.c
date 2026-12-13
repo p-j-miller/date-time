@@ -54,6 +54,12 @@ In all cases when running the executable you should see lots of output with the 
  #include <windows.h> /* to allow colour changes on text output - windows only ! */
 #endif
 
+/* useful macros */
+#define issigned(t) (((t)(-1)) < 0) /* true if type t is signed see https://stackoverflow.com/questions/7469915/value-vs-type-code-to-determine-if-a-variable-is-signed-or-not */
+#define STRINGIZER(x) # x
+#define TO_STRING(x) STRINGIZER(x)
+
+
 // #define POSIX_2008 /* if defined the %Y is limited to 4 digits */ 
 
 /* the two #defines below sets this code to use the new functions defined in strptime.c & strftime.c rather than the ones (that might be) in the standard libraries */
@@ -151,7 +157,7 @@ bool test(const char *string, const char *format,enum test_type tt) /* returns t
 																	*/
 {
  char buf[255];
- time_t ti=0;
+ __time64_t ti=0;
  bool r,r1;
  char *end;
  bool expect_valid_s,expect_valid_r,expect_valid_r1;
@@ -193,7 +199,7 @@ bool test(const char *string, const char *format,enum test_type tt) /* returns t
  	r=strnicmp(string,buf,sizeof(buf))==0; 	// strnicmp() used as want to ignore case eg pm->PM
  puts(r^!expect_valid_r?"OK":"Wrong!");// puts() adds newline
  tm.tm_isdst=-1;// make sure daylight savings time is not on
- ti=ya_mktime(&tm);// convert tm to a time_t, also "normalises" tm and sets other members (like day of week).
+ ti=ya_mktime(&tm);// convert tm to a __time64_t, also "normalises" tm and sets other members (like day of week).
  tm.tm_isdst=-1; // make sure daylight savings time is not on
  strftime(buf, sizeof(buf), format, &tm);
  // printf("  mktime()=>%s (ti=%.0f) ",buf,(double)ti);// convert ti to a double for display as we don't know what type it actually is
@@ -235,7 +241,7 @@ bool UTC_test(const char *in_buf, const char *format,int isdst)
 	 return false; // test() failed
 	}	
  tm.tm_isdst=isdst; // set daylight savings time value
- time_t ti=UTC_mktime(&tm,&strp_tz);
+ __time64_t ti=UTC_mktime(&tm,&strp_tz);
  UTC_sec_to_tm(ti,&tm,&strp_tz);
  printf("  UTC_mktime()=>%s (ti=%.0f) => ",in_buf,(double)ti);  
  display_tm();
@@ -573,11 +579,11 @@ int main(void)
 
  // check round loop correct for a wide range of times (stepping 1 day at a time) - also check weekdays change in the correct pattern
  int prev_day_of_week,day_of_week;
- time_t s=0,s1;// "1970-01-01 00:00:00" = 0 secs past epoch
+ __time64_t s=0,s1;// "1970-01-01 00:00:00" = 0 secs past epoch
  sec_to_tm(s,& tm );
  prev_day_of_week=tm.tm_wday;
  printf("checking days of week increment correctly:\n");
- time_t ya_mktime_tm(const struct tm *tp); /* version of mktime() that returns secs and takes (but does not change) timeptr */
+ __time64_t ya_mktime_tm(const struct tm *tp); /* version of mktime() that returns secs and takes (but does not change) timeptr */
  s1=ya_mktime_tm(&tm); // convert back to secs (so s1 should = s)
  if(s1!=s)
    	{++errs;
@@ -645,11 +651,33 @@ int main(void)
  	  	} 	 
  	 prev_day_of_week=day_of_week;
  	 pdoy=tm.tm_yday;
- 	} 	
+ 	} 
+ 	
+ // finally check  __time64_t type is valid	(8 bytes [64 bits] and signed)
+ 
+ if(sizeof( __time64_t)!=8) 
+ 	{++errs;
+ 	 red_text();
+ 	 printf ("\nError: incorrect size of __time64_t type (%s) is %zu bytes should be 8 bytes=64bits\n ",TO_STRING(__TIME64_T_TYPE),sizeof(__TIME64_T_TYPE));
+ 	 normal_text();
+	}
+ else printf("\n __time64_t type is set to %s which is %zu bytes [correct - 8 bytes=64bits]\n",TO_STRING(__TIME64_T_TYPE),sizeof( __time64_t));
+
+ if(issigned(__time64_t))
+ 	{printf(" __time64_t type (%s) is signed [correct]\n",TO_STRING(__TIME64_T_TYPE));
+ 	}
+ else
+ 	{++errs;
+ 	 red_text();
+ 	 printf("Error: __time64_t type (%s) is unsigned [ should be signed ]\n",TO_STRING(__TIME64_T_TYPE));
+ 	 normal_text();
+	} 
+	  		  	
  if(errs)
  	printf("\n%u tests conducted, %u error(s) found\n",nos_tests,errs);
  else
 	printf("\n%u tests conducted, no errors found\n",nos_tests);
+
 #ifdef __BORLANDC__
   printf("Press <return> to finish\n");
   getchar();

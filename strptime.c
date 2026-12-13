@@ -3,7 +3,7 @@
 	Note - to avoid issues (especially with C++) the function is called ya_strptime().
 
    This file was created by starting from https://stackoverflow.com/questions/667250/strptime-in-windows on 23/3/2022 
-   A significant number of changes mave been made, initially to make it compile for Windows with C99 (it was originally in C++) using TDM-GCC 10.3.0,
+   A significant number of changes have been made, initially to make it compile for Windows with C99 (it was originally in C++) using TDM-GCC 10.3.0,
    but then to significantly expand the functionality and remove bugs.
    This file now compiles and runs correctly with devC++/TDMgcc 10.3.0 on Windows, Builder C++ (10.2) on Windows and gcc on Linux.
    
@@ -13,10 +13,13 @@
    An extensive test program is also provided (main.c).
 	
    Thanks to K. Shepherd who supplied the original stackoverflow answer and  jjv360, Arno Duvenhage, ryyker &  Gebi Miguel who commented on it.
-  
+ 
+   Oct 2026 - minor updates to support Winlibs gcc 16.2.0 using UCRT 
+				  - added  ya_tzset() function to allow simpler changing between timezones
+   
 */
 /*----------------------------------------------------------------------------
- * Copyright (c) 2022 Peter Miller
+ * Copyright (c) 2022,2026 Peter Miller
  *
  * Permission is hereby granted, free of charge, to any person obtaining
  * a copy of this software and associated documentation files (the
@@ -39,7 +42,7 @@
  *--------------------------------------------------------------------------*/
  
 /*
-This gives the full C99 strftime functionality (in the C locale) and a large subset of the Linux/BSD/POSIX strptime functionality.
+This gives the full C99 strptime functionality (in the C locale) and a large subset of the Linux/BSD/POSIX strptime functionality.
 It assumes the C locale (so effectively has no locale support, the E and O modifiers are just ignored as per the C99 standard).
 The return value of strptime() is a pointer to the first character not processed by this function call.
 When the input string contains more characters than required by the format string the return value points right after the last consumed input character.
@@ -81,7 +84,7 @@ F Equivalent to %Y-%m-%d (the iso 8601 date format)
   This has the same format and value as %Y, except that if the ISO week number belongs to the previous or next year, that year is used instead.
   * %G (or %C%g or just %g) should only be used with %V and the day of the week (%a,%A,%u,%w) if these are all present then all the values in struct tm (except tm_isdst) are filled in.
     If not all of these values are input, those entered are remembered (in strp_tz) and wil be displayed as entered by strftime() if requested rather than calculated from other values as is normally done.
-    If a value has not be set my the immediatly previous strptime() then strftime() will calculate the value from the date.
+    If a value has not be set my the immediately previous strptime() then strftime() will calculate the value from the date.
     See also https://en.wikipedia.org/wiki/ISO_week_date and https://webspace.science.uu.nl/~gent0113/calendar/isocalendar.htm
     
 %g* Replaced by the same year as in %G, but as a decimal number without century (00-99).
@@ -108,7 +111,7 @@ u Weekday as a number 1->7 where Monday=1 and Sunday=7
   If you need this calculation to be done call ya_mktime(&tm) before calling strftime().
 U The week number of the year (Sunday as the first day of the week) as a decimal number [00,53]; leading zeros shall be permitted but shall not be required.
   If %Y or %C%y or %y together with %U and the day of the week (%a,%A,%u,%w) are all read by the format then all the values in struct tm (except tm_isdst) are filled in.
-  Otherwise The value input by %U is remembered and will be output by strftime(). If a value has not be set my the immediatly previous strptime() then strftime() will calculate the value from the date.
+  Otherwise The value input by %U is remembered and will be output by strftime(). If a value has not be set my the immediately previous strptime() then strftime() will calculate the value from the date.
 %V* Replaced by the ISO 8601 week number of the year (Monday as the first day of the week) as a decimal number (01-53). 
   If the week containing January 1 has four or more days in the new year, then it is week 1; otherwise it is the last week of the previous year, and the next week is week 1.
   See %G above for more information.
@@ -117,7 +120,7 @@ w The weekday as a decimal number [0,6], with 0 representing Sunday.
   If you need this calculation to be done call ya_mktime(&tm) before calling strftime().
 W The week number of the year (Monday as the first day of the week) as a decimal number [00,53]; leading zeros shall be permitted but shall not be required.
   If %Y or %C%y or %y together with %U and the day of the week (%a,%A,%u,%w) are all read by the format then all the values in struct tm (except tm_isdst) are filled in.
-  Otherwise The value input by %U is remembered and will be output by strftime(). If a value has not be set my the immediatly previous strptime() then strftime() will calculate the value from the date.
+  Otherwise The value input by %U is remembered and will be output by strftime(). If a value has not be set my the immediately previous strptime() then strftime() will calculate the value from the date.
 x The date, the same as %D.
 X The time, the same as %T
 y The last two digits of the year. 
@@ -129,10 +132,10 @@ Y The full year If POSIX_2008 defined then {4} [0,9999]; leading zeros shall be 
   If POSIX_2008 is not defined then allow an optional sign followed by a number of digits 
   (which can be more than 4 - limits are +MAX_INT+1900 (2,147,485,547) to -MAX_INT+1900 (-2,147,481,747) which matches %s ).
 z Time zone offset from UTC; a leading plus sign stands for east of UTC, a minus sign or west of UTC,
-  hours and minutes follow with two digits each and no delimiter between them (as in ISO8601 & common form for RFC 822 date headers). eg ì-0500î or "+0000". The sign is always required.
-  The value input by %z is remembered and will be output by strftime(). If a value has not be set my the immediatly previous strptime() then strftime() will use the value supplied by the OS.
-Z  time zone name. eg ìEDTî, "UTC", "GMT","AKST","ET" etc.  2, 3 or 4 letters is required. See https://www.nist.gov/pml/time-and-frequency-division/local-time-faqs#zones for the names used in the USA
-   The value input by %Z is remembered and will be output by strftime(). If a value has not be set my the immediatly previous strptime() then strftime() will use the value supplied by the OS.
+  hours and minutes follow with two digits each and no delimiter between them (as in ISO8601 & common form for RFC 822 date headers). eg ‚Äú-0500‚Äù or "+0000". The sign is always required.
+  The value input by %z is remembered and will be output by strftime(). If a value has not be set my the immediately previous strptime() then strftime() will use the value supplied by the OS.
+Z  time zone name. eg ‚ÄúEDT‚Äù, "UTC", "GMT","AKST","ET" etc.  2, 3 or 4 letters is required. See https://www.nist.gov/pml/time-and-frequency-division/local-time-faqs#zones for the names used in the USA
+   The value input by %Z is remembered and will be output by strftime() [depending on  ya_tzset() ].
 % Replaced by %.
 
 */
@@ -154,6 +157,14 @@ It does not support a multibyte character sequence for the format string.
 // #define POSIX_2008 /* if defined then %Y is limited to 4 digits as per POSIX-2008, otherwise an optional sign and more digits are allowed */
 
 #include "time_local.h"
+
+#ifdef _WIN32
+ /* see https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/tzset?view=msvc-170 */
+#define timezone _timezone /* _timezone is the difference, in seconds, between the current local time and Greenwich mean time */
+#define daylight _daylight /* _daylight is set to 1 if the daylight savings time conversion should be applied */
+#define tzname _tzname 		/* tzname[0] 	String value of time-zone name , tzname[1] 	String value of daylight-saving-time zone */
+#define tzset _tzset		/* Windows function that sets  _daylight, _timezone, and _tzname  */
+#endif
 
 
 static double const dblpowersOf10[] = /* powers of 10 as doubles */
@@ -197,21 +208,82 @@ static double ipow10(unsigned int i) /* 10.0^i where i>=0 */
 	 if(i>308) return 1e308; // largest possible - in the code here this will never happen
 	 return dblpowersOf10[i];
 	}
-	
+
+#if 1 /* 1st letter is Capital letter */
+const char * strp_weekdays[] = 
+    { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+    
+const char * strp_monthnames[] = 
+    { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
+#else/* all lower case */	
 const char * strp_weekdays[] = 
     { "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"};
     
 const char * strp_monthnames[] = 
     { "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"};
+#endif
+struct strp_tz_struct strp_tz;/* extra variables not in struct tm - initialised on a call to ya_tzset(), ya_strptime() or ya_strftime() */
 
-struct strp_tz_struct strp_tz;/* extra variables not in struct tm - initialised on a call to strptime() or strftime() */
+static bool tzset_init=true; // used to avoid repeated calls to tzset()
+
+void ya_tzset(enum ya_tzset_source source)/* set source for time-zone, note calling ya_strptime() sets source to ya_tz_strptime automatically */
+{
+ if(tzset_init)
+ 	{
+ 	 tzset(); /* With Windows using the UCRT this is required to initialise the global variables _daylight, _timezone, and _tzname , for Linux uses environment variable to do the same thing */
+ 	 tzset_init=false;// only need to call tzset() once [ if might be a quite slow function ]
+	 if(strp_tz.initialised==0) init_strp_tz(&strp_tz); // on 1st call make sure global strp_tz is initialised
+ 	}
+ 
+ switch(source)
+ 	{case ya_tz_UTC: /* set UTC [ for daylight and not ]*/
+ 			// don't change strp_tz.tz_name (user may wish to swap back to it later)
+	 		strp_tz.tz_ptr_day="UTC";
+	 		strp_tz.tz_ptr_noday="UTC";
+	 		strp_tz.tz_off_mins=0;// zero offset from UTC
+	 		break;
+	 case ya_tz_timezone: /* set to "time-zone" supplied by OS via tzset() */
+	 		// don't change strp_tz.tz_name (user may wish to swap back to it later)
+	 		strp_tz.tz_ptr_day=tzname[1];// point at string set by tzset()
+	 		strp_tz.tz_ptr_noday=tzname[0];// point at string set by tzset()
+	 		strp_tz.tz_off_mins=timezone/60;// time-zone has offset in secs	 
+			break;
+	 case ya_tz_strptime: /* use value set by last ya_strptime(%Z) - which sets array strp_tz.tz_name => use same name for daylight & not [as we only have 1 name]*/
+	 		strp_tz.tz_ptr_day=strp_tz.tz_name;// point at string array set by last strftime(%Z)
+	 		strp_tz.tz_ptr_noday=strp_tz.tz_name;// point at string array set by last strftime(%Z)
+	 		strp_tz.tz_name[sizeof(strp_tz.tz_name)-1]=0; // make sure string is 0 terminated 
+	 		strp_tz.tz_off_mins=0;// zero offset from UTC (we don't know anything better)
+	 		break;
+	 case ya_tz_auto: /* if we have had a ya_strptime(%Z), use that, otherwise use "timezone" supplied by OS via tzset() */
+	 		if(strp_tz.tz_name[0]!=0)
+	 			{// we have a name supplied via ya_strptime(%Z) - use that for both daylight & not.
+		 		 strp_tz.tz_ptr_day=strp_tz.tz_name;// point at string array set by last strftime(%Z)
+		 		 strp_tz.tz_ptr_noday=strp_tz.tz_name;// point at string array set by last strftime(%Z)
+		 		 strp_tz.tz_name[sizeof(strp_tz.tz_name)-1]=0; // make sure string is 0 terminated 
+		 		 strp_tz.tz_off_mins=0;// zero offset from UTC (we don't know anything better)	 			
+		 		}
+	 		else
+	 			{// use "timezone" supplied by OS via tzset()
+		 		 // don't change strp_tz.tz_name (user may wish to swap back to it later)
+		 		 strp_tz.tz_ptr_day=tzname[1];// point at string set by tzset()
+		 		 strp_tz.tz_ptr_noday=tzname[0];// point at string set by tzset()
+		 		 strp_tz.tz_off_mins=timezone/60;// time-zone has offset in secs	 			
+	 			}
+	 		break;
+	}
+}
 
 void init_strp_tz(struct strp_tz_struct *d) /* initialise d to special values so we can detect when a field has a value written to it */	
 {
- d->tz_name[0]=0;
- d->tz_name[1]=0;
- d->tz_name[2]=0;
- d->tz_name[3]=0;
+ if(tzset_init)
+ 	{// not strictly needed here, but we want to do this as soon as possible as user might want to use _daylight, _timezone, and _tzname
+ 	 tzset(); /* With Windows using the UCRT this is required to initialise the global variables _daylight, _timezone, and _tzname , for Linux uses environment variable to do the same thing */
+ 	 tzset_init=false;// only need to call tzset() once [ if might be a quite slow function ]
+ 	}
+ for(size_t i=0;i<sizeof(d->tz_name);++i)
+	d->tz_name[i]=0;// set all chars in tz_name to 0
+ d->tz_ptr_day=d->tz_name;// point at zero length string just created - this effectively does ya_tzset(ya_tz_strptime)  
+ d->tz_ptr_noday=d->tz_name;
  d->tz_off_mins= strp_tz_default;
  d->week_nos_U= strp_tz_default;
  d->week_nos_V= strp_tz_default;
@@ -270,7 +342,7 @@ char * ya_strptime(const char *s, const char *format, struct tm *tm)
     bool per_U_found=false; // set when %U found
     bool per_V_found=false; // set when %V found
     bool per_W_found=false; // set when %W found
-    init_strp_tz(&strp_tz); // always initialse strp_tz as we want to know what items are set by this call to strptime()
+    init_strp_tz(&strp_tz); // always initialse strp_tz as we want to know what items are set by this call to strptime() - this effectively does ya_tzset(ya_tz_strptime)
 	if (s == NULL || format == NULL || tm == NULL )
 		return NULL;    	
     while (valid && *format && *s)
@@ -492,10 +564,10 @@ char * ya_strptime(const char *s, const char *format, struct tm *tm)
 				 valid=isdigit(*s); /* number must start with a digit (but can be any length) */
             	 if(valid)
             	 	{
-            	 	 time_t t=(*s++)-'0';/* process 1st digit */
+            	 	 __time64_t t=(*s++)-'0';/* process 1st digit */
             	 	 while(isdigit(*s))
             	 		{/* we have another digit of the number */
-            	 		 if(t*10+(*s-'0')<t) valid=false; // overflow - we don't know the type of time_t so this test should always work
+            	 		 if(t*10+(*s-'0')<t) valid=false; // overflow - we don't know the type of __time64_t so this test should always work
             	 	 	 t=t*10+(*s++-'0');
 						}
 					 /* new limits on t based on moving to int64_t for year in some functions in strftime() */
@@ -504,7 +576,7 @@ char * ya_strptime(const char *s, const char *format, struct tm *tm)
 					 else if(neg && t>INT64_C(67678052500542456)) valid=false;				 
             	 	 if(neg) t= -t;
             	 	 // printf("\n%%s: t=%lld\n",t);	
-					 //void sec_to_tm(time_t t,struct tm *tp) // reverse of ya_mktime_tm, converts secs since epoch to the numbers of tp
+					 //void sec_to_tm(__time64_t t,struct tm *tp) // reverse of ya_mktime_tm, converts secs since epoch to the numbers of tp
 					 if(valid) sec_to_tm(t,tm);				   
 					}
             	}
@@ -574,7 +646,7 @@ char * ya_strptime(const char *s, const char *format, struct tm *tm)
             	 	 int y=(*s++)-'0';/* process 1st digit */
             	 	 while(isdigit(*s))
             	 		{/* we have another digit of the number */
-            	 		 if(y*10+(*s-'0')<y) valid=false; // overflow - we don't know the type of time_t so this test should always work
+            	 		 if(y*10+(*s-'0')<y) valid=false; // overflow - we don't know the type of __time64_t so this test should always work
             	 	 	 y=y*10+(*s++-'0');
             	 		}
             	 	 if(y>391220960) valid=false;	// Apply same limits as we have for %s (+391220960 , -39171945)
@@ -611,7 +683,7 @@ char * ya_strptime(const char *s, const char *format, struct tm *tm)
                 	}
             	  }	
                  break;
-			case 'z': // %z Time zone offset from UTC; a leading plus sign stands for east of UTC, a minus sign or west of UTC, followed by 4 digits eg ì-0500î .
+			case 'z': // %z Time zone offset from UTC; a leading plus sign stands for east of UTC, a minus sign or west of UTC, followed by 4 digits eg ‚Äú-0500‚Äù .
 #if 1			/* set strp_tz.tz_off_mins */
 				 {bool negative=false;
 				 if(*s=='-') 
@@ -650,7 +722,7 @@ char * ya_strptime(const char *s, const char *format, struct tm *tm)
 				 else valid=false;						 				 				 	
 #endif				 
 				break;
-			case 'Z':// %Z  time zone name. 2, 3 or 4 letters eg "ET", ìEDTî, "UTC", "GMT", "AKST" etc. Put the value found into the strp_tz structure 
+			case 'Z':// %Z  time zone name. 2, 3 or 4 letters eg "ET", ‚ÄúEDT‚Äù, "UTC", "GMT", "AKST" etc. Put the value found into the strp_tz structure 
 					/* case is ignored in TZ comparisons (only impacts UTC test below) */
 				if(isalpha(*s)) strp_tz.tz_name[0]=*s++;// 1st character of name (required)
 				 else valid=false;			

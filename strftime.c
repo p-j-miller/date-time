@@ -24,9 +24,12 @@
    You should see no errors or warnings when compiling these files.
    
    Thanks to Arnold Robbins and the other contributors to the original file who are all listed below in the original file header. 
+   
+   Oct 2026 - minor updates to support Winlibs gcc 16.2.0 using UCRT
+   			- Days of week and month now have first letter a Capital letter.
 */
 /*----------------------------------------------------------------------------
- * Copyright (c) 2022 Peter Miller
+ * Copyright (c) 2022,2026 Peter Miller
  *
  * Permission is hereby granted, free of charge, to any person obtaining
  * a copy of this software and associated documentation files (the
@@ -138,15 +141,17 @@
 #include <locale.h>
 #endif
 
-#ifdef __BORLANDC__
- /* builder C++ */
+#ifdef _WIN32
+ /* see https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/tzset?view=msvc-170 */
 #define timezone _timezone /* _timezone is the difference, in seconds, between the current local time and Greenwich mean time */
 #define daylight _daylight /* _daylight is set to 1 if the daylight savings time conversion should be applied */
+#define tzname _tzname 		/* tzname[0] 	String value of time-zone name , tzname[1] 	String value of daylight-saving-time zone */
+#define tzset _tzset		/* Windows function that sets  _daylight, _timezone, and _tzname  */
 #endif
 
 #ifdef __linux
  /* linux */
- #define _tzname tzname
+ /* none at present */
 #endif
 
 extern const char * strp_weekdays[] ;/* full names of weekdays and months - defined in strptime.c */
@@ -237,7 +242,7 @@ int day_of_year(int64_t year, int month, int day) // year without offset, month 
  return day-1; // days since 1st jan start at 0
 }
 
-static inline time_t year_to_s(int64_t year)
+static inline __time64_t year_to_s(int64_t year)
 { // converts year to seconds since 1st Jan 1970.
   // While year is a int64_t its assumed to come from an int (32 bits) with a 1900 offset, so we don't need to worry about overflow in the conversion
  int64_t lyears;
@@ -248,17 +253,17 @@ static inline time_t year_to_s(int64_t year)
   // calculation now just needs to use yday, year and lyears
 #ifdef YEAR0LEAP  
 	/* if year>0 then 1 more leap year to add, also adds 1 to offset for 1970 so overall this cancels out for 1970 */
- return ( (time_t)(lyears/4) - (time_t)(lyears/100) + (time_t)(lyears/400 )   + (time_t)(year>0?1:0)+  
-		  (time_t)year*365 - (time_t)719528  /* offset to make 1st Jan 1970=0 */
-	    )*(time_t)86400; /* 86400=24*60*60;  hours->minutes->seconds */ 
+ return ( (__time64_t)(lyears/4) - (__time64_t)(lyears/100) + (__time64_t)(lyears/400 )   + (__time64_t)(year>0?1:0)+  
+		  (__time64_t)year*365 - (__time64_t)719528  /* offset to make 1st Jan 1970=0 */
+	    )*(__time64_t)86400; /* 86400=24*60*60;  hours->minutes->seconds */ 
 #else
- return ( (time_t)(lyears/4) - (time_t)(lyears/100) + (time_t)(lyears/400 )   +  
-		  (time_t)year*365 - (time_t)719527  /* offset to make 1st Jan 1970=0 */
-	    )*(time_t)86400; /* 86400=24*60*60;  hours->minutes->seconds */
+ return ( (__time64_t)(lyears/4) - (__time64_t)(lyears/100) + (__time64_t)(lyears/400 )   +  
+		  (__time64_t)year*365 - (__time64_t)719527  /* offset to make 1st Jan 1970=0 */
+	    )*(__time64_t)86400; /* 86400=24*60*60;  hours->minutes->seconds */
 #endif	    
 }
 
-static inline time_t ya_mktime_s(int64_t year, int month, int mday, int yday, int hour, int min, int sec ) /* version of mktime() that returns secs  */
+static inline __time64_t ya_mktime_s(int64_t year, int month, int mday, int yday, int hour, int min, int sec ) /* version of mktime() that returns secs  */
 {// Converts Gregorian date to seconds since 1970-01-01 00:00:00.
  // Gregorian date has been used in the UK since 1752 ,but in most other places since 15th Oct 1582
  // leap seconds allowed in sec, and midnight=24:00:00 is also allowed (but this is not allowed by strptime() ).
@@ -273,23 +278,23 @@ static inline time_t ya_mktime_s(int64_t year, int month, int mday, int yday, in
  	{// get yday from month & mday [ yday might already be valid, but we have no way to know ]
  	 yday=day_of_year(year,month,mday);
  	}
- return year_to_s(year)+((( (time_t)yday 
+ return year_to_s(year)+((( (__time64_t)yday 
 						    )*24 + hour /* now have hours - midnight tomorrow handled here */
 						  )*60 + min /* now have minutes */
 						)*60 + sec; /* finally seconds */
 }
 
 
-time_t ya_mktime_tm(const struct tm *tp) /* version of mktime() that returns secs and takes (but does not change) timeptr */
+__time64_t ya_mktime_tm(const struct tm *tp) /* version of mktime() that returns secs and takes (but does not change) timeptr */
 {// Converts Gregorian date to seconds since 1970-01-01 00:00:00.
- // just calls ya_mktime() with the corect arguments
+ // just calls ya_mktime() with the correct arguments
  return ya_mktime_s((int64_t)tp->tm_year+1900,tp->tm_mon,tp->tm_mday,tp->tm_yday,tp->tm_hour,tp->tm_min,tp->tm_sec);
 }
 
 
 
 int day_of_week_yd(int64_t year,int yday) /* year with no offset eg 1900 and yday is days since 1st Jan 0->365 */ 
-{// time_t ya_mktime_s(int64_t year, int month,int mday,const int yday,const int hour,const int min, const int sec ) /* version of mktime() that returns secs  */
+{// __time64_t ya_mktime_s(int64_t year, int month,int mday,const int yday,const int hour,const int min, const int sec ) /* version of mktime() that returns secs  */
  int64_t sy=ya_mktime_s(year, 0,0,yday,0,0,0 ); /* version of mktime() that returns secs since 1st Jan 1970 */
  int64_t days=sy/(3600*24); 
  days=(days+4)%7; // +4 as 1st jan 1970 (secs=0) was a Thursday . 
@@ -304,7 +309,7 @@ int day_of_week(int64_t y, int m, int d)	/* 0 = Sunday  */
 }
 
 int cmp_tm(struct tm *tm1,struct tm *tm2) /* returns sign(tm1-tm2) */
-{time_t s1,s2;
+{__time64_t s1,s2;
  s1=ya_mktime_tm(tm1);
  s2=ya_mktime_tm(tm2);
  if(s1==s2) return 0;
@@ -313,13 +318,13 @@ int cmp_tm(struct tm *tm1,struct tm *tm2) /* returns sign(tm1-tm2) */
 }
 
 #if 0 /* use a binary search to find the year This takes 11.4 secs for test program vs 10.3 secs for approximation below, so #if 0 is recommended */
-void sec_to_tm(time_t t,struct tm *tp) // reverse of ya_mktime_tm, converts secs since epoch to the numbers of tp
+void sec_to_tm(__time64_t t,struct tm *tp) // reverse of ya_mktime_tm, converts secs since epoch to the numbers of tp
 {
  int64_t year;
  int month=0, mday=1, hour=0, min=0, sec=0,yday=0;
- time_t t_y;
+ __time64_t t_y;
  /* binary search for year .. */
- time_t high=INT_MAX,low= -INT_MAX,mid;
+ __time64_t high=INT_MAX,low= -INT_MAX,mid;
  bool found=false;
  high*=2; low*=2;// widen range to allow for offset from int in struct tm
  while(low<=high)
@@ -364,11 +369,11 @@ else year=mid;// found exactly
  // does not set  tm_isdst
 }
 #else /* use an approximation to find the year */
-void sec_to_tm(time_t t,struct tm *tp) // reverse of ya_mktime_tm, converts secs since epoch to the numbers of tp
+void sec_to_tm(__time64_t t,struct tm *tp) // reverse of ya_mktime_tm, converts secs since epoch to the numbers of tp
 {/* note that sec_to_tm() sets all fields in tm (except tz), whereas ya_mktime_tm() does not need all fields set to work, so calling ya_mktime_tm() then sec_to_tm() will ensure all fields are set */
  int64_t year;
  int month, mday, hour, min, sec,yday;
- time_t t_y;
+ __time64_t t_y;
 #ifdef YEAR0LEAP  
  year=(t+INT64_C(62167219200))/INT64_C(31556952); // +719528*86400=62,167,219,200 removes "1970" offset added in year_to_s(), 31,556,952=365.2425*24*60*60 which approximates leap years (100-4+1=97 year years in 400 years so 97/400=.2425)
 #else 
@@ -404,24 +409,24 @@ void sec_to_tm(time_t t,struct tm *tp) // reverse of ya_mktime_tm, converts secs
 }
 #endif
 
-time_t ya_mktime(struct tm *tp) /* fully functional version of mktime() that returns secs and takes (and changes if necessary) timeptr */
-{time_t s;
+__time64_t ya_mktime(struct tm *tp) /* fully functional version of mktime() that returns secs and takes (and changes if necessary) timeptr */
+{__time64_t s;
  s=ya_mktime_tm(tp); // convert tp to secs
  sec_to_tm(s,tp); // convert secs back to tp - setting all fields of tp to standardised values
  return s;
 }
 
-time_t UTC_mktime(struct tm *tp,struct strp_tz_struct *tz ) /* version of mktime() that also uses struct strp_tz_struct to adjust secs returned for timezones. Returns UTC secs since epoch (time_t) */
-{time_t s;
+__time64_t UTC_mktime(struct tm *tp,struct strp_tz_struct *tz ) /* version of mktime() that also uses struct strp_tz_struct to adjust secs returned for timezones. Returns UTC secs since epoch (__time64_t) */
+{__time64_t s;
  s=ya_mktime_tm(tp); // convert tp to secs
  sec_to_tm(s,tp); // convert secs back to tp - setting all fields of tp to standardised values
  if(tp->tm_isdst>0) s-=3600; // if in summer time (daylight savings time) local time has an extra 1 hour added, so subtract that here.
- if(tz->tz_off_mins!=strp_tz_default) s-=60*tz->tz_off_mins; // correct for time zone ofset							 
+ if(tz->tz_off_mins!=strp_tz_default) s-=60*tz->tz_off_mins; // correct for time zone offset							 
  return s;
 }
 
-void UTC_sec_to_tm(time_t t,struct tm *tp,struct strp_tz_struct *tz ) // reverse of UTC_mktime(), converts UTC time as secs since epoch to the numbers of tp, takinginto account struct strp_tz to adjust secs  for timezones
-{time_t s=t;
+void UTC_sec_to_tm(__time64_t t,struct tm *tp,struct strp_tz_struct *tz ) // reverse of UTC_mktime(), converts UTC time as secs since epoch to the numbers of tp, taking into account struct strp_tz to adjust secs  for timezones
+{__time64_t s=t;
  if(tp->tm_isdst>0) s+=3600; // if in summer time (daylight savings time) local time has an extra 1 hour added, so add that here.
  if(tz->tz_off_mins!=strp_tz_default) s+=60*tz->tz_off_mins; // correct for time zone ofset		
  sec_to_tm(s,tp); 	
@@ -567,12 +572,12 @@ size_t ya_strftime(char *s, size_t maxsize, const char *format, const struct tm 
 
 	if(strp_tz.initialised==0)
     	init_strp_tz(&strp_tz);
-#ifdef __GNUC__ 
+#if defined( __GNUC__) && !defined(__clang__)
  #pragma GCC diagnostic ignored "-Wnonnull-compare" /* Peter Miller - "fix" incorrect gcc warning 321	26	strftime.c	[Warning] 'nonnull' argument 'format' compared to NULL [-Wnonnull-compare] */
 #endif
 	if (s == NULL || format == NULL || timeptr == NULL || maxsize == 0)
 		return 0;
-#ifdef __GNUC__ 		
+#if defined( __GNUC__) && !defined(__clang__)
  #pragma GCC diagnostic warning "-Wnonnull-compare" /* turn warning back on again */
 #endif 
 	/* quick check if we even need to bother */
@@ -934,7 +939,7 @@ size_t ya_strftime(char *s, size_t maxsize, const char *format, const struct tm 
 			break;
 			
 		case 's':	/* time as seconds since the Epoch */
-			 snprintf(tbuf,sizeof(tbuf), "%lld", (long long)ya_mktime_tm(timeptr)); // (long long) added as time_t might only be long
+			 snprintf(tbuf,sizeof(tbuf), "%lld", (long long)ya_mktime_tm(timeptr)); // (long long) added as __time64_t might only be long
 			 break;
 			 
 		case 'S':	/* second, 00 - 60 */
@@ -1074,7 +1079,27 @@ size_t ya_strftime(char *s, size_t maxsize, const char *format, const struct tm 
 			break;
 
 		case 'Z':	/* time zone name or abbrevation */
-#if 1
+#if 1		/* new code using ya_tzset_source() - strp_tz.tz_ptr[_day/_noday] should always point to a valid timezone, which may or may not be whats in strp_tz.tz_name */
+			if(timeptr->tm_isdst > 0)
+				{// daylight savings in effect
+				 snprintf(tbuf,sizeof(tbuf),"%s",strp_tz.tz_ptr_day);
+				}
+			else if(timeptr->tm_isdst== 0)
+				{ // daylight savings not in effect
+				 snprintf(tbuf,sizeof(tbuf),"%s",strp_tz.tz_ptr_noday);
+				}
+			else
+				{// <0 -> tm structure says daylight savings unknown, use global variable daylight [ which is the state "now" which might not match the time reflected in the tm structure ]
+				 if(daylight)
+				 	{// daylight in effect
+				 	 snprintf(tbuf,sizeof(tbuf),"%s",strp_tz.tz_ptr_day);
+				 	}
+				 else
+				 	{ // not daylight
+				 	 snprintf(tbuf,sizeof(tbuf),"%s",strp_tz.tz_ptr_noday);
+				 	}
+				}		
+#elif 1
 			if(strp_tz.tz_name[0]!=0) // has been set by strptime()
 				{for(int i=0;i<4;++i)
 					tbuf[i]=strp_tz.tz_name[i];
@@ -1083,14 +1108,14 @@ size_t ya_strftime(char *s, size_t maxsize, const char *format, const struct tm 
 			else
 				{// has NOT been set by strptime(), use OS supplied value 	
 				 int j;
-				 i = (daylight && timeptr->tm_isdst > 0); /* 0 or 1 */
-				 for(j=0;j<4 && isalpha(_tzname[i][j]);++j); // at most 4 chars - all must be letters 
-				 strncpy(tbuf, _tzname[i],j); // at most 4 chars copied 
+				 i = (daylight && timeptr->tm_isdst > 0); /* 0 or 1 *** note this does NOT match the logic above ! */
+				 for(j=0;j<4 && isalpha(tzname[i][j]);++j); // at most 4 chars - all must be letters 
+				 strncpy(tbuf, tzname[i],j); // at most 4 chars copied 
 				 tbuf[j]=0;// ensure 0 terminated string 
 				}
 #else	/* original code, use OS value always */
 			i = (daylight && timeptr->tm_isdst > 0); /* 0 or 1 */
-			strcpy(tbuf, _tzname[i]);
+			strcpy(tbuf, tzname[i]);
 #endif			
 			break;
 
